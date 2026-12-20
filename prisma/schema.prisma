@@ -1,0 +1,265 @@
+// PlacementOS — production data model (PostgreSQL via Prisma).
+// One College = one tenant workspace. Every record is scoped by collegeId
+// (directly or through its parent) and every API query filters on it.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  TPO
+  STUDENT
+  RECRUITER
+}
+
+enum Stage {
+  APPLIED
+  SHORTLISTED
+  APTITUDE
+  CODING
+  TECHNICAL
+  HR
+  OFFER
+  REJECTED
+}
+
+enum OfferStatus {
+  RELEASED
+  ACCEPTED
+  DECLINED
+  PENDING
+}
+
+model College {
+  id            String   @id @default(cuid())
+  name          String
+  shortName     String
+  city          String
+  accent        String   @default("emerald")
+  season        String
+  academicYear  String
+  joinCode      String   @unique
+  recruiterCode String   @unique
+  createdAt     DateTime @default(now())
+
+  users         User[]
+  students      StudentProfile[]
+  drives        Drive[]
+  announcements Announcement[]
+  activity      ActivityLog[]
+  experiences   Experience[]
+  imported      ImportedStudent[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role
+  company      String?
+  collegeId    String
+  college      College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+
+  studentProfile StudentProfile?
+  notifications  Notification[]
+  experiences    Experience[]
+  drivesCreated  Drive[]         @relation("DriveCreator")
+
+  @@index([collegeId, role])
+}
+
+model StudentProfile {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collegeId      String
+  college        College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  branch         String
+  cgpa           Float
+  backlogs       Int      @default(0)
+  skills         String[]
+  resumeVersions String[]
+  graduationYear Int
+  rollNo         String?
+  phone          String?
+  createdAt      DateTime @default(now())
+
+  applications Application[]
+  offers       Offer[]
+  prepProgress PrepProgress[]
+
+  @@index([collegeId])
+}
+
+model Drive {
+  id          String    @id @default(cuid())
+  collegeId   String
+  college     College   @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  company     String
+  role        String
+  location    String
+  workMode    String
+  packageMin  Float
+  packageMax  Float
+  deadline    DateTime
+  driveDate   DateTime
+  minCgpa     Float
+  branches    String[]
+  maxBacklogs Int       @default(0)
+  rounds      String[]
+  skills      String[]
+  openings    Int       @default(1)
+  about       String    @default("")
+  status      String    @default("open")
+  createdById String?
+  createdBy   User?     @relation("DriveCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  applications Application[]
+  offers       Offer[]
+  prepProgress PrepProgress[]
+
+  @@index([collegeId])
+}
+
+model Application {
+  id            String         @id @default(cuid())
+  studentId     String
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  driveId       String
+  drive         Drive          @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  stage         Stage          @default(APPLIED)
+  resumeVersion String
+  appliedAt     DateTime       @default(now())
+
+  events ApplicationEvent[]
+  offers Offer[]
+
+  @@unique([studentId, driveId])
+  @@index([driveId])
+}
+
+model ApplicationEvent {
+  id            String      @id @default(cuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  stage         Stage
+  note          String?
+  at            DateTime    @default(now())
+
+  @@index([applicationId])
+}
+
+model Offer {
+  id            String         @id @default(cuid())
+  studentId     String
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  driveId       String
+  drive         Drive          @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  applicationId String?
+  application   Application?   @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  ctc           Float
+  joining       DateTime
+  bondYears     Int            @default(0)
+  location      String
+  role          String
+  status        OfferStatus    @default(RELEASED)
+  createdAt     DateTime       @default(now())
+
+  @@unique([studentId, driveId])
+}
+
+model Announcement {
+  id            String   @id @default(cuid())
+  collegeId     String
+  college       College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  title         String
+  body          String
+  audienceType  String   @default("all")
+  audienceValue String?
+  priority      String   @default("normal")
+  readBy        String[]
+  at            DateTime @default(now())
+
+  @@index([collegeId])
+}
+
+model Notification {
+  id     String   @id @default(cuid())
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title  String
+  body   String
+  kind   String   @default("info")
+  read   Boolean  @default(false)
+  at     DateTime @default(now())
+
+  @@index([userId, read])
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  collegeId String
+  college   College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  kind      String
+  actor     String
+  message   String
+  at        DateTime @default(now())
+
+  @@index([collegeId, at])
+}
+
+model PrepProgress {
+  id        String         @id @default(cuid())
+  studentId String
+  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  driveId   String
+  drive     Drive          @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  itemId    String
+  done      Boolean        @default(false)
+
+  @@unique([studentId, driveId, itemId])
+}
+
+model Experience {
+  id          String   @id @default(cuid())
+  collegeId   String
+  college     College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  authorId    String?
+  author      User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  companyType String
+  role        String
+  round       String
+  topic       String
+  question    String
+  tip         String
+  difficulty  String   @default("Medium")
+  at          DateTime @default(now())
+
+  @@index([collegeId])
+}
+
+model ImportedStudent {
+  id              String   @id @default(cuid())
+  collegeId       String
+  college         College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  name            String
+  email           String?
+  branch          String
+  cgpa            Float
+  backlogs        Int      @default(0)
+  skills          String[]
+  graduationYear  Int
+  rollNo          String?
+  claimedByUserId String?
+  createdAt       DateTime @default(now())
+
+  @@index([collegeId])
+}
